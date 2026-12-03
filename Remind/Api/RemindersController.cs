@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Remind.Domain;
 using Remind.Services;
 
 namespace Remind.Api;
@@ -18,47 +19,49 @@ public sealed class RemindersController : ControllerBase
         _service = service;
     }
 
-    private string CallerId()
-    {
-        var id = Request.Headers[UserHeader].ToString().Trim();
-        if (id.Length == 0)
-        {
-            throw new UnauthorizedAccessException("Missing X-User-Id header.");
-        }
-
-        return id;
-    }
-
     [HttpPost]
-    public async Task<ActionResult<ReminderDto>> Create(CreateReminderDto dto, CancellationToken ct)
+    public async Task<ActionResult<ReminderDto>> Create(
+        [FromHeader(Name = UserHeader)] string? userId, CreateReminderDto dto, CancellationToken ct)
     {
-        var created = await _service.CreateAsync(CallerId(), dto, ct);
+        var created = await _service.CreateAsync(Require(userId), dto, ct);
         return CreatedAtAction(nameof(Get), new { id = created.Id }, created);
     }
 
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<ReminderDto>>> List([FromQuery] string? owner, CancellationToken ct)
+    public async Task<ActionResult<IReadOnlyList<ReminderDto>>> List(
+        [FromHeader(Name = UserHeader)] string? userId, CancellationToken ct)
     {
-        var caller = CallerId();
-        var reminders = await _service.ListAsync(owner ?? caller, ct);
-        return Ok(reminders);
+        return Ok(await _service.ListAsync(Require(userId), ct));
     }
 
     [HttpGet("{id:guid}")]
-    public async Task<ActionResult<ReminderDto>> Get(Guid id, CancellationToken ct)
+    public async Task<ActionResult<ReminderDto>> Get(
+        [FromHeader(Name = UserHeader)] string? userId, Guid id, CancellationToken ct)
     {
-        return Ok(await _service.GetAsync(CallerId(), id, ct));
+        return Ok(await _service.GetAsync(Require(userId), id, ct));
     }
 
     [HttpDelete("{id:guid}")]
-    public async Task<ActionResult<ReminderDto>> Cancel(Guid id, CancellationToken ct)
+    public async Task<ActionResult<ReminderDto>> Cancel(
+        [FromHeader(Name = UserHeader)] string? userId, Guid id, CancellationToken ct)
     {
-        return Ok(await _service.CancelAsync(CallerId(), id, ct));
+        return Ok(await _service.CancelAsync(Require(userId), id, ct));
     }
 
     [HttpPost("{id:guid}/snooze")]
-    public async Task<ActionResult<ReminderDto>> Snooze(Guid id, SnoozeDto dto, CancellationToken ct)
+    public async Task<ActionResult<ReminderDto>> Snooze(
+        [FromHeader(Name = UserHeader)] string? userId, Guid id, SnoozeDto dto, CancellationToken ct)
     {
-        return Ok(await _service.SnoozeAsync(CallerId(), id, dto.UntilUtc, ct));
+        return Ok(await _service.SnoozeAsync(Require(userId), id, dto.UntilUtc, ct));
+    }
+
+    private static string Require(string? userId)
+    {
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            throw new MissingIdentityException();
+        }
+
+        return userId.Trim();
     }
 }

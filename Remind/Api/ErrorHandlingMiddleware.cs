@@ -21,27 +21,28 @@ public sealed class ErrorHandlingMiddleware
         }
         catch (NotFoundException ex)
         {
-            await Write(context, StatusCodes.Status404NotFound, ex.Message);
+            await WriteErrorAsync(context, StatusCodes.Status404NotFound, ex.Message);
         }
         catch (RequestValidationException ex)
         {
-            await Write(context, StatusCodes.Status400BadRequest, ex.Message);
+            await WriteErrorAsync(context, StatusCodes.Status400BadRequest, ex.Message);
         }
-        catch (UnauthorizedAccessException)
+        catch (MissingIdentityException ex)
         {
-            await Write(context, StatusCodes.Status401Unauthorized, "Authentication required.");
+            await WriteErrorAsync(context, StatusCodes.Status401Unauthorized, ex.Message);
         }
-        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (context.RequestAborted.IsCancellationRequested)
         {
+            _logger.LogDebug(ex, "Request cancelled by client for {Method} {Path}", context.Request.Method, context.Request.Path);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Unhandled error for {Method} {Path}", context.Request.Method, context.Request.Path);
-            await Write(context, StatusCodes.Status500InternalServerError, "Unexpected error.");
+            await WriteErrorAsync(context, StatusCodes.Status500InternalServerError, "Unexpected error.");
         }
     }
 
-    private static Task Write(HttpContext context, int status, string message)
+    private static Task WriteErrorAsync(HttpContext context, int status, string message)
     {
         context.Response.StatusCode = status;
         return context.Response.WriteAsJsonAsync(new { error = message });

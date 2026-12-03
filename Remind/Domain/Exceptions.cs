@@ -10,6 +10,11 @@ public sealed class RequestValidationException : Exception
     public RequestValidationException(string message) : base(message) { }
 }
 
+public sealed class MissingIdentityException : Exception
+{
+    public MissingIdentityException() : base("Missing X-User-Id header") { }
+}
+
 public abstract class DeliveryException : Exception
 {
     protected DeliveryException(string message, Exception? inner = null) : base(message, inner) { }
