@@ -89,13 +89,17 @@ public sealed class ReminderService
             throw new RequestValidationException($"A reminder in state {reminder.State} cannot be cancelled.");
         }
 
-        return ReminderDto.From(reminder);
+        var cancelled = await _repository.GetAsync(id, ct);
+        return ReminderDto.From(cancelled ?? reminder);
     }
 
     public async Task<ReminderDto> SnoozeAsync(string ownerId, Guid id, DateTime untilUtc, CancellationToken ct)
     {
-        var mine = await _repository.ListByOwnerAsync(ownerId, ct);
-        var reminder = mine.FirstOrDefault(r => r.Id == id)!;
+        var reminder = await _repository.GetAsync(id, ct);
+        if (reminder is null || reminder.OwnerId != ownerId)
+        {
+            throw new NotFoundException($"Reminder {id} was not found.");
+        }
 
         if (reminder.State != ReminderState.Scheduled)
         {

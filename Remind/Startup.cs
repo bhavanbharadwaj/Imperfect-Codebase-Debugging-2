@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Remind.Api;
 using Remind.Data;
 using Remind.Delivery;
@@ -13,7 +14,9 @@ public static class Startup
     {
         var builder = WebApplication.CreateBuilder(args);
 
-        builder.Services.AddControllers().AddApplicationPart(typeof(Startup).Assembly);
+        builder.Services.AddControllers()
+            .AddApplicationPart(typeof(Startup).Assembly)
+            .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
         builder.Services.AddSingleton(builder.Configuration.GetSection("Workers").Get<WorkerOptions>() ?? new WorkerOptions());
         builder.Services.AddSingleton(builder.Configuration.GetSection("Senders").Get<SenderOptions>() ?? new SenderOptions());

@@ -105,6 +105,52 @@ public sealed class ReminderServiceTests
 
         Assert.Equal(Start.AddHours(5), snoozed.DueAtUtc);
     }
+
+    [Fact]
+    public async Task Snooze_of_unknown_reminder_is_not_found()
+    {
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            _service.SnoozeAsync("ana", Guid.NewGuid(), Start.AddHours(5), default));
+    }
+
+    [Fact]
+    public async Task Snooze_of_another_users_reminder_is_not_found()
+    {
+        var created = await _service.CreateAsync("ana", Dto(Start.AddHours(1)), default);
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            _service.SnoozeAsync("ben", created.Id, Start.AddHours(5), default));
+    }
+
+    [Fact]
+    public async Task Create_rejects_email_without_domain()
+    {
+        await Assert.ThrowsAsync<RequestValidationException>(() =>
+            _service.CreateAsync("ana", Dto(Start.AddHours(1), target: "ana@"), default));
+    }
+
+    [Fact]
+    public async Task FindDue_applies_limit_after_filtering()
+    {
+        for (var i = 0; i < 2; i++)
+        {
+            await _repository.AddAsync(new Reminder
+            {
+                OwnerId = "ana", Title = "old", Channel = DeliveryChannel.Email, Target = "ana@example.com",
+                DueAtUtc = Start.AddDays(-10 + i), State = ReminderState.Delivered, CreatedAtUtc = Start.AddDays(-11)
+            }, default);
+        }
+
+        await _repository.AddAsync(new Reminder
+        {
+            OwnerId = "ana", Title = "due", Channel = DeliveryChannel.Email, Target = "ana@example.com",
+            DueAtUtc = Start.AddMinutes(-1), CreatedAtUtc = Start.AddDays(-1)
+        }, default);
+
+        var due = await _repository.FindDueAsync(Start, 2, default);
+
+        Assert.Single(due);
+    }
 }
 
 public sealed class WorkerTests
@@ -192,6 +238,18 @@ public sealed class WorkerTests
     }
 
     [Fact]
+    public async Task Unexpected_sender_error_marks_reminder_failed()
+    {
+        var reminder = await SeedAsync(Start.AddMinutes(-1), ReminderState.Queued);
+        _sender.FailWith = _ => new InvalidOperationException("boom");
+
+        await Worker().HandleAsync(reminder.Id, default);
+
+        Assert.Equal(ReminderState.Failed, reminder.State);
+        Assert.Equal("boom", reminder.LastError);
+    }
+
+    [Fact]
     public async Task Worker_delivers_queued_reminders_end_to_end()
     {
         var reminder = await SeedAsync(Start.AddMinutes(-1));
@@ -224,6 +282,12 @@ public sealed class WebhookSenderTests
     public async Task Success_response_completes()
     {
         await Sender(HttpStatusCode.OK).SendAsync(Hook(), default);
+    }
+
+    [Fact]
+    public async Task Too_many_requests_is_transient()
+    {
+        await Assert.ThrowsAsync<TransientDeliveryException>(() => Sender(HttpStatusCode.TooManyRequests).SendAsync(Hook(), default));
     }
 
     [Fact]

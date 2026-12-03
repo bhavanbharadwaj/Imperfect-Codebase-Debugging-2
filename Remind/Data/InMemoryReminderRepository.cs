@@ -42,9 +42,9 @@ public sealed class InMemoryReminderRepository : IReminderRepository
         lock (_gate)
         {
             IReadOnlyList<Reminder> result = _items.Values
+                .Where(r => r.State == ReminderState.Scheduled && r.DueAtUtc <= utcNow)
                 .OrderBy(r => r.DueAtUtc)
                 .Take(limit)
-                .Where(r => r.State == ReminderState.Scheduled && r.DueAtUtc <= utcNow)
                 .ToList();
             return Task.FromResult(result);
         }

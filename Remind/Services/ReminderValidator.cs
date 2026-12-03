@@ -1,3 +1,4 @@
+using System.Net.Mail;
 using Remind.Domain;
 
 namespace Remind.Services;
@@ -6,6 +7,8 @@ public sealed class ReminderValidator
 {
     public const int MaxTitleLength = 120;
     public const int MaxBodyLength = 2000;
+    public const int MaxEmailLength = 254;
+    public const int MaxUrlLength = 2048;
 
     public void ValidateCreate(string? title, string? body, DeliveryChannel channel, string? target, DateTime dueAtUtc, DateTime nowUtc)
     {
@@ -48,10 +51,14 @@ public sealed class ReminderValidator
             throw new RequestValidationException("Target is required.");
         }
 
+        var value = target.Trim();
+
         switch (channel)
         {
             case DeliveryChannel.Email:
-                if (!target.Contains('@') || target.Length > 254)
+                if (value.Length > MaxEmailLength
+                    || !MailAddress.TryCreate(value, out var address)
+                    || address.Address != value)
                 {
                     throw new RequestValidationException("Target must be an email address.");
                 }
@@ -59,7 +66,8 @@ public sealed class ReminderValidator
                 break;
 
             case DeliveryChannel.Webhook:
-                if (!Uri.TryCreate(target, UriKind.Absolute, out var uri)
+                if (value.Length > MaxUrlLength
+                    || !Uri.TryCreate(value, UriKind.Absolute, out var uri)
                     || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
                 {
                     throw new RequestValidationException("Target must be an http(s) URL.");

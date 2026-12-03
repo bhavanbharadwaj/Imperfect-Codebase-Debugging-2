@@ -74,7 +74,17 @@ public sealed class DueScanner : BackgroundService
                 continue;
             }
 
-            await _queue.EnqueueAsync(reminder.Id, ct);
+            try
+            {
+                await _queue.EnqueueAsync(reminder.Id, ct);
+            }
+            catch
+            {
+                // Enqueue failed (e.g. shutdown while the channel is full): release the claim so it is not stuck in Queued.
+                await _repository.TryTransitionAsync(reminder.Id, Domain.ReminderState.Queued, Domain.ReminderState.Scheduled, CancellationToken.None);
+                throw;
+            }
+
             queued++;
         }
 

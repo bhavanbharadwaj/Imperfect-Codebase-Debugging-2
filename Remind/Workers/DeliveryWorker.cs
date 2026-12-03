@@ -40,9 +40,24 @@ public sealed class DeliveryWorker : BackgroundService
 
     private async Task ConsumeAsync(CancellationToken ct)
     {
-        await foreach (var reminderId in _queue.ReadAllAsync())
+        try
         {
-            await HandleAsync(reminderId, ct);
+            await foreach (var reminderId in _queue.ReadAllAsync(ct))
+            {
+                try
+                {
+                    await HandleAsync(reminderId, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // One bad reminder must not kill this consumer loop.
+                    _logger.LogError(ex, "Unexpected error handling reminder {ReminderId}", reminderId);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Host is shutting down.
         }
     }
 
@@ -79,6 +94,13 @@ public sealed class DeliveryWorker : BackgroundService
             reminder.LastError = ex.Message;
             await _repository.UpdateAsync(reminder, ct);
             _logger.LogError(ex, "Reminder {ReminderId} failed permanently", reminder.Id);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            reminder.State = ReminderState.Failed;
+            reminder.LastError = ex.Message;
+            await _repository.UpdateAsync(reminder, ct);
+            _logger.LogError(ex, "Reminder {ReminderId} failed unexpectedly", reminder.Id);
         }
     }
 }
